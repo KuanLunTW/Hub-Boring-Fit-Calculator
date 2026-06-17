@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>異材質動態軸孔過盈配合計算器 (支援失效邊界分析)</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <style>
+        :root {
+            --primary: #0052cc;
+            --success: #2e7d32;
+            --danger: #d93025;
+            --bg: #f4f5f7;
+            --box-bg: #ffffff;
+            --border: #dfe1e6;
+            --text: #172b4d;
+        }
+        body { font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 15px; }
+        h2 { text-align: center; color: var(--primary); margin-top: 0; }
+        .container { display: flex; max-width: 1200px; margin: 0 auto; gap: 20px; flex-wrap: wrap; }
+        .col { flex: 1; min-width: 350px; display: flex; flex-direction: column; gap: 12px; }
+        fieldset { background: var(--box-bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; }
+        legend { font-weight: bold; color: var(--primary); padding: 0 5px; }
+        .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 14px; }
+        .row input { width: 90px; padding: 4px; border: 1px solid var(--border); border-radius: 4px; text-align: right; font-family: monospace; }
+        .out-row { display: flex; justify-content: space-between; margin-bottom: 6px; border-bottom: 1px dashed var(--border); padding-bottom: 4px; font-size: 14px; }
+        .res { font-weight: bold; color: var(--primary); }
+        .res.danger { color: var(--danger); }
+        .note { font-size: 12px; color: gray; margin-bottom: 8px; }
+        .btn-group { display: flex; gap: 8px; }
+        button { padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; flex: 1; transition: 0.2s; font-size: 14px;}
+        .btn-action { background: #ebecf0; color: var(--text); }
+        .btn-action:hover { background: #dfe1e6; }
+        .btn-calc { background: var(--primary); color: white; padding: 12px; font-size: 16px; }
+        .btn-calc:hover { background: #003d99; }
+        .btn-plot { background: var(--success); color: white; padding: 12px; font-size: 16px; }
+        .btn-plot:hover { background: #1b5e20; }
+        
+        /* Modal 繪圖視窗樣式 */
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); }
+        .modal-content { background: white; margin: 5% auto; padding: 20px; width: 90%; max-width: 800px; border-radius: 8px; position: relative; }
+        .close { position: absolute; right: 20px; top: 15px; font-size: 24px; font-weight: bold; cursor: pointer; color: #555; }
+        .close:hover { color: black; }
+        #plot_div { width: 100%; height: 500px; }
+    </style>
+</head>
+<body>
+
+    <h2>異材質動態軸孔過盈配合計算器 (Web 專業版)</h2>
+
+    <div class="container">
+        <div class="col">
+            <fieldset><legend>⚙️ 幾何與公差 (mm)</legend>
+                <div class="row"><label>軸公稱外徑:</label><input id="ds" value="50"></div>
+                <div class="row"><label>軸上偏差 (+0.042):</label><input id="s_up" value="0.042"></div>
+                <div class="row"><label>軸下偏差 (+0.026):</label><input id="s_low" value="0.026"></div>
+                <div class="row"><label>軸內徑 (實心填0):</label><input id="di" value="0"></div>
+                <div class="row"><label>孔公稱內徑:</label><input id="dh" value="50"></div>
+                <div class="row"><label>孔上偏差 (+0.025):</label><input id="h_up" value="0.025"></div>
+                <div class="row"><label>孔下偏差 (0):</label><input id="h_low" value="0"></div>
+                <div class="row"><label>孔外徑:</label><input id="do" value="100"></div>
+                <div class="row"><label>接觸長度:</label><input id="L" value="40"></div>
+            </fieldset>
+
+            <fieldset><legend>🔬 軸(內件) 材質</legend>
+                <div class="row"><label>彈性模數 (MPa):</label><input id="Es" value="200000"></div>
+                <div class="row"><label>蒲松比:</label><input id="vs" value="0.3"></div>
+                <div class="row"><label>熱膨脹係數 (10^-6/°C):</label><input id="alpha_s" value="12.0"></div>
+                <div class="row"><label>密度 (kg/m³):</label><input id="rho_s" value="7850"></div>
+            </fieldset>
+
+            <fieldset><legend>🔬 孔(外件) 材質</legend>
+                <div class="row"><label>彈性模數 (MPa):</label><input id="Eh" value="69000"></div>
+                <div class="row"><label>蒲松比:</label><input id="vh" value="0.33"></div>
+                <div class="row"><label>熱膨脹係數 (10^-6/°C):</label><input id="alpha_h" value="23.6"></div>
+                <div class="row"><label>密度 (kg/m³):</label><input id="rho_h" value="2700"></div>
+            </fieldset>
+
+            <fieldset><legend>🔥 組裝與運轉工況</legend>
+                <div class="row"><label>環境室溫 (°C):</label><input id="Ta" value="20"></div>
+                <div class="row"><label>純熱套目標間隙 (mm):</label><input id="clearance" value="0.02"></div>
+                <div class="row"><label>組裝時_孔加熱至 (°C):</label><input id="T_hub_assy" value="80"></div>
+                <div class="row"><label>組裝時_軸冷卻至 (°C):</label><input id="T_shaft_assy" value="20"></div>
+                <div class="row"><label>機台工作溫度 (°C):</label><input id="To" value="120"></div>
+                <div class="row"><label>機台最高轉速 (RPM):</label><input id="rpm" value="15000"></div>
+                <div class="row"><label>摩擦係數:</label><input id="mu" value="0.12"></div>
+            </fieldset>
+
+            <div class="btn-group">
+                <input type="file" id="fileInput" accept=".json" style="display:none" onchange="importJSON(event)">
+                <button class="btn-action" onclick="document.getElementById('fileInput').click()">📥 匯入</button>
+                <button class="btn-action" onclick="exportJSON()">📤 匯出</button>
+            </div>
+            <button class="btn-calc" onclick="calculate()">🚀 執行運算</button>
+            <button class="btn-plot" onclick="plotFailureMap()">📊 繪製動態失效邊界圖</button>
+        </div>
+
+        <div class="col">
+            <fieldset><legend>🛠️ 靜態極端應力 (評估材料破壞)</legend>
+                <div class="out-row"><label>最大靜態過盈量:</label><span class="res" id="out_stat_max">-</span></div>
+                <div class="out-row"><label>最大接觸壓力:</label><span class="res" id="out_stat_P">-</span></div>
+                <div class="out-row"><label>孔內緣最大應力:</label><span class="res" id="out_stat_sigh">-</span></div>
+                <div class="out-row"><label>軸最大應力:</label><span class="res" id="out_stat_sigs">-</span></div>
+                <div class="out-row"><label>純暴力冷壓所需力量:</label><span class="res" id="out_stat_F">-</span></div>
+            </fieldset>
+
+            <fieldset><legend>🔥 組裝工法評估</legend>
+                <div class="note">[方案A] 純熱套配合 (零壓入力)</div>
+                <div class="out-row"><label>若只加熱孔，需達溫度:</label><span class="res" id="out_pure_hub">-</span></div>
+                <div class="out-row"><label>若只冷卻軸，需達溫度:</label><span class="res" id="out_pure_shaft">-</span></div>
+                <div class="note" style="margin-top:10px;">[方案B] 混合工法 (依左側加熱/冷卻設定)</div>
+                <div class="out-row"><label>降載後所需壓入力:</label><span class="res" id="out_assy_F">-</span></div>
+            </fieldset>
+
+            <fieldset><legend>🚀 動態運轉極值 (評估打滑)</legend>
+                <div class="out-row"><label>工況環境補償量:</label><span class="res" id="out_dyn_comp">-</span></div>
+                <div class="out-row"><label>最鬆動態過盈量:</label><span class="res" id="out_dyn_min">-</span></div>
+                <div class="out-row"><label>保證不打滑之最小扭矩:</label><span class="res" id="out_dyn_Tmin">-</span></div>
+            </fieldset>
+        </div>
+    </div>
+
+    <div id="plotModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="document.getElementById('plotModal').style.display='none'">&times;</span>
+            <h3 style="margin-top:0; color:#0052cc;">動態失效邊界圖 (Temperature vs RPM)</h3>
+            <div id="plot_div"></div>
+        </div>
+    </div>
+
+    <script>
+        const inputIds = ["ds", "s_up", "s_low", "di", "dh", "h_up", "h_low", "do", "L", "Es", "vs", "alpha_s", "rho_s", "Eh", "vh", "alpha_h", "rho_h", "Ta", "clearance", "T_hub_assy", "T_shaft_assy", "To", "rpm", "mu"];
+
+        function getP() {
+            let p = {};
+            for(let id of inputIds) {
+                let val = parseFloat(document.getElementById(id).value);
+                if(isNaN(val)) throw `欄位 ${id} 必須為有效數字`;
+                p[id] = val;
+            }
+            if (p.ds<=0 || p.dh<=0 || p.do<=0 || p.L<=0) throw "幾何尺寸必須大於 0";
+            if (p.do <= p.dh) throw "孔外徑必須大於內徑";
+            if (p.di >= p.ds) throw "軸內徑必須小於外徑";
+            if (p.s_up < p.s_low || p.h_up < p.h_low) throw "公差上限不能小於下限";
+            if (p.rpm < 0) throw "轉速不能為負數";
+            return p;
+        }
+
+        function setOut(id, val, isDanger=false) {
+            let el = document.getElementById(id);
+            el.innerText = val;
+            if(isDanger) el.classList.add('danger');
+            else el.classList.remove('danger');
+        }
+
+        function calcMech(p, delta_val, d_calc) {
+            if (delta_val <= 0) return { P:0, F:0, T:0, sig_h:0, sig_s:0 };
+            let hub_term = (1/p.Eh) * (((Math.pow(p.do,2) + Math.pow(d_calc,2)) / (Math.pow(p.do,2) - Math.pow(d_calc,2))) + p.vh);
+            let shaft_term = (1/p.Es) * (p.di===0 ? (1-p.vs) : (((Math.pow(d_calc,2) + Math.pow(p.di,2)) / (Math.pow(d_calc,2) - Math.pow(p.di,2))) - p.vs));
+            let P = delta_val / (d_calc * (hub_term + shaft_term));
+            let F_kN = (P * (Math.PI * d_calc * p.L) * p.mu) / 1000;
+            let T_Nm = (F_kN * 1000 * (d_calc/2)) / 1000;
+            let sig_h = P * ((Math.pow(p.do,2) + Math.pow(d_calc,2)) / (Math.pow(p.do,2) - Math.pow(d_calc,2)));
+            let sig_s = p.di===0 ? -P : -P * (2*Math.pow(d_calc,2)) / (Math.pow(d_calc,2) - Math.pow(p.di,2));
+            return { P, F:F_kN, T:T_Nm, sig_h, sig_s };
+        }
+
+        function getDynamicChange(p, d_calc, Temp, RPM) {
+            let thermal_chg = d_calc * (Temp - p.Ta) * (p.alpha_s*1e-6 - p.alpha_h*1e-6);
+            let omega = 2 * Math.PI * RPM / 60;
+            let R_c = (d_calc/2)/1000, R_ho = (p.do/2)/1000, R_si = (p.di/2)/1000;
+            let dR_h = (RPM>0) ? (p.rho_h * Math.pow(omega,2) * R_c / (4 * p.Eh*1e6)) * ((3+p.vh)*Math.pow(R_ho,2) + (1-p.vh)*Math.pow(R_c,2)) : 0;
+            let dR_s = 0;
+            if (RPM>0) {
+                dR_s = (p.rho_s * Math.pow(omega,2) * R_c / (4 * p.Es*1e6)) * (p.di===0 ? (1-p.vs)*Math.pow(R_c,2) : ((3+p.vs)*Math.pow(R_si,2) + (1-p.vs)*Math.pow(R_c,2)));
+            }
+            let cent_chg = (dR_s - dR_h) * 2 * 1000;
+            return { thermal: thermal_chg, cent: cent_chg, total: thermal_chg + cent_chg };
+        }
+
+        function calculate() {
+            try {
+                let p = getP();
+                let d_calc = (p.ds + p.dh) / 2;
+                
+                let delta_stat_max = (p.ds + p.s_up) - (p.dh + p.h_low);
+                let delta_stat_min = (p.ds + p.s_low) - (p.dh + p.h_up);
+                if (delta_stat_max <= 0) throw "無初始過盈量";
+
+                // 靜態
+                let stat = calcMech(p, delta_stat_max, d_calc);
+                setOut('out_stat_max', delta_stat_max.toFixed(4) + ' mm');
+                setOut('out_stat_P', stat.P.toFixed(2) + ' MPa');
+                setOut('out_stat_sigh', stat.sig_h.toFixed(2) + ' MPa (拉應力)');
+                setOut('out_stat_sigs', stat.sig_s.toFixed(2) + ' MPa (壓應力)');
+                setOut('out_stat_F', stat.F.toFixed(2) + ' kN');
+
+                // 純熱套
+                let req_exp = delta_stat_max + p.clearance;
+                let th_hub = p.Ta + (req_exp / (d_calc * p.alpha_h * 1e-6));
+                let th_shaft = p.Ta - (req_exp / (d_calc * p.alpha_s * 1e-6));
+                setOut('out_pure_hub', th_hub.toFixed(1) + ' °C');
+                setOut('out_pure_shaft', th_shaft.toFixed(1) + ' °C');
+
+                // 混合組裝
+                let dyn_assy = getDynamicChange(p, d_calc, p.Ta, 0); // Base reference
+                let delta_assy_max = delta_stat_max + d_calc * (p.alpha_s*1e-6*(p.T_shaft_assy - p.Ta) - p.alpha_h*1e-6*(p.T_hub_assy - p.Ta));
+                let assy = calcMech(p, delta_assy_max, d_calc);
+                setOut('out_assy_F', delta_assy_max > 0 ? assy.F.toFixed(2) + ' kN' : "0.00 kN (已產生間隙，可順滑推入)");
+
+                // 動態運轉
+                let dyn_op = getDynamicChange(p, d_calc, p.To, p.rpm);
+                let delta_dyn_min = delta_stat_min + dyn_op.total;
+                let dyn_mech = calcMech(p, delta_dyn_min, d_calc);
+
+                let comp_sign_t = dyn_op.thermal >= 0 ? '+' : '';
+                let comp_sign_c = dyn_op.cent >= 0 ? '+' : '';
+                setOut('out_dyn_comp', `熱: ${comp_sign_t}${dyn_op.thermal.toFixed(4)} / 離心: ${comp_sign_c}${dyn_op.cent.toFixed(4)} mm`);
+
+                if (delta_dyn_min <= 0) {
+                    setOut('out_dyn_min', "!!! 動態脫離 (失效) !!!", true);
+                    setOut('out_dyn_Tmin', "0.00 N-m (打滑)", true);
+                } else {
+                    setOut('out_dyn_min', delta_dyn_min.toFixed(4) + ' mm', false);
+                    setOut('out_dyn_Tmin', dyn_mech.T.toFixed(2) + ' N-m', false);
+                }
+
+            } catch (e) { alert("計算錯誤: " + e); }
+        }
+
+        function plotFailureMap() {
+            try {
+                let p = getP();
+                let d_calc = (p.ds + p.dh) / 2;
+                let delta_stat_min = (p.ds + p.s_low) - (p.dh + p.h_up);
+
+                // 網格設定
+                let max_T = Math.max(p.To * 1.5, p.Ta + 100);
+                let max_RPM = Math.max(p.rpm * 1.5, 5000);
+                let steps = 60;
+                
+                let x_T = [], y_RPM = [], z_Delta = [];
+                
+                for(let r=0; r<=steps; r++) {
+                    let current_rpm = (r/steps) * max_RPM;
+                    y_RPM.push(current_rpm);
+                    let z_row = [];
+                    for(let t=0; t<=steps; t++) {
+                        let current_t = p.Ta + (t/steps) * (max_T - p.Ta);
+                        if(r===0) x_T.push(current_t); // 只收集一次 X 軸
+                        
+                        let dyn = getDynamicChange(p, d_calc, current_t, current_rpm);
+                        z_row.push(delta_stat_min + dyn.total);
+                    }
+                    z_Delta.push(z_row);
+                }
+
+                document.getElementById('plotModal').style.display = 'block';
+
+                let data = [
+                    {
+                        z: z_Delta, x: x_T, y: y_RPM,
+                        type: 'contour',
+                        colorscale: [ [0, '#d93025'], [0.5, '#fbbc05'], [1, '#1b5e20'] ], // 紅 -> 黃 -> 綠
+                        contours: { showlabels: true, labelfont: { family: 'Arial', size: 12, color: 'white' } },
+                        colorbar: { title: '最小過盈量 (mm)' }
+                    },
+                    {
+                        // 標示當前工作點
+                        x: [p.To], y: [p.rpm],
+                        mode: 'markers', type: 'scatter',
+                        marker: { size: 15, symbol: 'star', color: '#0052cc', line:{color:'white', width:2} },
+                        name: '當前工作點'
+                    }
+                ];
+
+                let layout = {
+                    title: '<b>動態失效邊界圖 (等高線圖)</b><br><sub>紅色區域代表過盈量 < 0 (零件打滑失效)</sub>',
+                    xaxis: { title: '機台工作溫度 (°C)' },
+                    yaxis: { title: '轉速 (RPM)' },
+                    margin: { l: 60, r: 20, t: 70, b: 50 },
+                    showlegend: true, legend: {x: 0, y: 1.1, orientation: 'h'}
+                };
+
+                Plotly.newPlot('plot_div', data, layout, {responsive: true});
+
+            } catch (e) { alert("繪圖錯誤: " + e); }
+        }
+
+        // 點擊 Modal 背景關閉
+        window.onclick = function(event) {
+            let modal = document.getElementById('plotModal');
+            if (event.target == modal) modal.style.display = "none";
+        }
+
+        function exportJSON() {
+            let data = {};
+            inputIds.forEach(id => data[id] = document.getElementById(id).value);
+            const blob = new Blob([JSON.stringify(data, null, 2)], {type: "application/json"});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = "fit_dynamic_params.json";
+            a.click(); URL.revokeObjectURL(url);
+        }
+
+        function importJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = e => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    inputIds.forEach(id => { if(data[id] !== undefined) document.getElementById(id).value = data[id]; });
+                    event.target.value = ''; 
+                    alert("參數匯入成功！");
+                } catch(err) { alert("檔案格式錯誤！"); }
+            };
+            reader.readAsText(file);
+        }
+    </script>
+</body>
+</html>
